@@ -5,26 +5,31 @@ import joblib
 import pandas as pd
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
 
 
-# Initialize FastAPI
 app = FastAPI(
     title="Titanic Survival Prediction API",
-    description="Predict passenger survival using a trained ML model.",
-    version="1.0.0"
+    description="Predict passenger survival using ML",
+    version="1.1.0"
 )
 
 
-# Load saved model
+# Load trained model
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "models" / "best_titanic_model.joblib"
 
-model = joblib.load(MODEL_PATH)
+try:
+    model = joblib.load(MODEL_PATH)
+except Exception as error:
+    raise RuntimeError(f"Could not load ML model: {error}")
 
 
-# Define input data
+# Pydantic input schema
 class Passenger(BaseModel):
+
     Pclass: int = Field(ge=1, le=3)
     Sex: str
     Age: float = Field(ge=0, le=100)
@@ -33,12 +38,57 @@ class Passenger(BaseModel):
     Fare: float = Field(ge=0)
     Embarked: str
 
+    @field_validator("Sex")
+    @classmethod
+    def validate_sex(cls, value):
+        value = value.strip().lower()
+
+        if value not in ["male", "female"]:
+            raise ValueError("Sex must be male or female")
+
+        return value
+
+    @field_validator("Embarked")
+    @classmethod
+    def validate_embarked(cls, value):
+        value = value.strip().upper()
+
+        if value not in ["S", "C", "Q"]:
+            raise ValueError("Embarked must be S, C, or Q")
+
+        return value
+
+
+# Custom validation error response
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc):
+
+    errors = []
+
+    for error in exc.errors():
+        field = str(error["loc"][-1])
+
+        errors.append({
+            "field": field,
+            "message": error["msg"]
+        })
+
+    return JSONResponse(
+        status_code=422,
+        content={
+            "success": False,
+            "message": "Invalid input data",
+            "errors": errors
+        }
+    )
+
 
 # Home endpoint
 @app.get("/")
 def home():
     return {
-        "message": "Titanic ML Prediction API is running!"
+        "success": True,
+        "message": "Titanic ML Prediction API is running"
     }
 
 
@@ -46,32 +96,21 @@ def home():
 @app.post("/predict")
 def predict(passenger: Passenger):
 
-    if passenger.Sex.lower() not in ["male", "female"]:
-        raise HTTPException(
-            status_code=400,
-            detail="Sex must be male or female"
-        )
-
-    if passenger.Embarked.upper() not in ["S", "C", "Q"]:
-        raise HTTPException(
-            status_code=400,
-            detail="Embarked must be S, C, or Q"
-        )
-
     try:
         input_data = pd.DataFrame([{
             "Pclass": passenger.Pclass,
-            "Sex": passenger.Sex.lower(),
+            "Sex": passenger.Sex,
             "Age": passenger.Age,
             "SibSp": passenger.SibSp,
             "Parch": passenger.Parch,
             "Fare": passenger.Fare,
-            "Embarked": passenger.Embarked.upper()
+            "Embarked": passenger.Embarked
         }])
 
         prediction = int(model.predict(input_data)[0])
 
         return {
+            "success": True,
             "prediction": prediction,
             "result": (
                 "Survived" if prediction == 1
@@ -79,8 +118,8 @@ def predict(passenger: Passenger):
             )
         }
 
-    except Exception as error:
+    except Exception:
         raise HTTPException(
             status_code=500,
-            detail=f"Prediction failed: {str(error)}"
+            detail="Prediction failed due to an internal server error"
         )
