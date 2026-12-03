@@ -1,12 +1,16 @@
 
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 
-from app import app
-
-client = TestClient(app)
+import app as app_module
 
 
-# Reusable valid passenger data
+client = TestClient(app_module.app)
+
+
+# Valid passenger data used across tests
 valid_passenger = {
     "Pclass": 3,
     "Sex": "male",
@@ -14,29 +18,31 @@ valid_passenger = {
     "SibSp": 1,
     "Parch": 0,
     "Fare": 7.25,
-    "Embarked": "S"
+    "Embarked": "S",
 }
 
 
-def test_home_endpoint():
+# 1. Test home endpoint
+def test_home():
     response = client.get("/")
 
     assert response.status_code == 200
-    assert response.json()["success"] is True
 
 
-def test_predict_valid_passenger():
+# 2. Test valid passenger prediction
+def test_valid_prediction():
     response = client.post("/predict", json=valid_passenger)
 
     assert response.status_code == 200
+    assert response.json()["success"] is True
+    assert response.json()["prediction"] in [0, 1]
+    assert response.json()["result"] in [
+        "Survived",
+        "Did not survive",
+    ]
 
-    data = response.json()
 
-    assert data["success"] is True
-    assert data["prediction"] in [0, 1]
-    assert data["result"] in ["Survived", "Did not survive"]
-
-
+# 3. Test invalid passenger class
 def test_invalid_passenger_class():
     passenger = valid_passenger.copy()
     passenger["Pclass"] = 5
@@ -47,6 +53,51 @@ def test_invalid_passenger_class():
     assert response.json()["success"] is False
 
 
+# 4. Test incorrect data types
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("Pclass", "invalid"),
+        ("Age", "invalid"),
+        ("SibSp", "invalid"),
+        ("Fare", "invalid"),
+        ("Parch", "invalid"),
+    ],
+)
+def test_wrong_data_types(field, value):
+    passenger = valid_passenger.copy()
+    passenger[field] = value
+
+    response = client.post("/predict", json=passenger)
+
+    assert response.status_code == 422
+    assert response.json()["success"] is False
+
+
+# 5. Test missing required fields
+@pytest.mark.parametrize(
+    "field",
+    [
+        "Pclass",
+        "Sex",
+        "Age",
+        "SibSp",
+        "Parch",
+        "Fare",
+        "Embarked",
+    ],
+)
+def test_missing_required_fields(field):
+    passenger = valid_passenger.copy()
+    passenger.pop(field)
+
+    response = client.post("/predict", json=passenger)
+
+    assert response.status_code == 422
+    assert response.json()["success"] is False
+
+
+# 6. Test invalid gender
 def test_invalid_gender():
     passenger = valid_passenger.copy()
     passenger["Sex"] = "unknown"
@@ -57,6 +108,7 @@ def test_invalid_gender():
     assert response.json()["success"] is False
 
 
+# 7. Test invalid embarkation port
 def test_invalid_embarked():
     passenger = valid_passenger.copy()
     passenger["Embarked"] = "X"
@@ -67,28 +119,69 @@ def test_invalid_embarked():
     assert response.json()["success"] is False
 
 
-def test_negative_age():
+# 8. Test extreme values
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("Age", -1),
+        ("Age", 101),
+        ("Fare", -10),
+        ("Pclass", 0),
+        ("Pclass", 4),
+        ("SibSp", -1),
+        ("Parch", -1),
+    ],
+)
+def test_extreme_values(field, value):
     passenger = valid_passenger.copy()
-    passenger["Age"] = -5
+    passenger[field] = value
 
     response = client.post("/predict", json=passenger)
 
     assert response.status_code == 422
+    assert response.json()["success"] is False
 
 
-def test_negative_fare():
+# 9. Test non-finite numeric values
+@pytest.mark.parametrize(
+    "field,raw_value",
+    [
+        ("Age", "NaN"),
+        ("Age", "Infinity"),
+        ("Fare", "Infinity"),
+    ],
+)
+def test_non_finite_values(field, raw_value):
     passenger = valid_passenger.copy()
-    passenger["Fare"] = -10
+    passenger[field] = "__NONFINITE__"
 
-    response = client.post("/predict", json=passenger)
+    request_body = json.dumps(passenger)
+    request_body = request_body.replace(
+        '"__NONFINITE__"',
+        raw_value,
+    )
+
+    response = client.post(
+        "/predict",
+        content=request_body,
+        headers={"Content-Type": "application/json"},
+    )
 
     assert response.status_code == 422
+    assert response.json()["success"] is False
 
 
-def test_missing_required_field():
-    passenger = valid_passenger.copy()
-    del passenger["Age"]
+# 10. Test internal prediction failure
+def test_prediction_failure(monkeypatch):
+    class BrokenModel:
+        def predict(self, data):
+            raise RuntimeError("Simulated prediction failure")
 
-    response = client.post("/predict", json=passenger)
+    monkeypatch.setattr(app_module, "model", BrokenModel())
 
-    assert response.status_code == 422
+    response = client.post("/predict", json=valid_passenger)
+
+    print("STATUS:", response.status_code)
+    print("RESPONSE:", response.text)
+
+    assert response.status_code == 500

@@ -32,10 +32,10 @@ class Passenger(BaseModel):
 
     Pclass: int = Field(ge=1, le=3)
     Sex: str
-    Age: float = Field(ge=0, le=100)
+    Age: float = Field(ge=0, le=100, allow_inf_nan=False)
     SibSp: int = Field(ge=0)
     Parch: int = Field(ge=0)
-    Fare: float = Field(ge=0)
+    Fare: float = Field(ge=0, allow_inf_nan=False)
     Embarked: str
 
     @field_validator("Sex")
