@@ -1,44 +1,90 @@
 
 import logging
 
-import joblib
+import mlflow
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field
 
-# Logging configuration
+
+# ----------------------------------
+# 1. Logging configuration
+# ----------------------------------
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Initialize FastAPI
+
+# ----------------------------------
+# 2. MLflow configuration
+# ----------------------------------
+
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
+mlflow.set_registry_uri("sqlite:///mlflow.db")
+
+MODEL_URI = "models:/TitanicSurvivalModel@champion"
+
+
+# ----------------------------------
+# 3. Initialize FastAPI
+# ----------------------------------
+
 app = FastAPI(
     title="Titanic Survival Prediction API",
-    description="Machine Learning API to predict Titanic passenger survival",
-    version="2.0.0"
+    description="Machine Learning API using MLflow Model Registry",
+    version="3.0.0"
 )
 
-# Load trained machine learning model
+
+# ----------------------------------
+# 4. Load champion model
+# ----------------------------------
+
 try:
-    model = joblib.load("models/best_titanic_model.joblib")
-    logger.info("Titanic model loaded successfully")
+    model = mlflow.pyfunc.load_model(MODEL_URI)
+
+    logger.info(
+        "Titanic champion model loaded successfully from MLflow Registry"
+    )
+
 except Exception:
-    logger.exception("Failed to load Titanic model")
+    logger.exception(
+        "Failed to load champion model from MLflow Registry"
+    )
     raise
 
 
-# Passenger input validation
-class Passenger(BaseModel):
-    Pclass: int = Field(ge=1, le=3)
-    Sex: str
-    Age: float = Field(ge=0, le=100, allow_inf_nan=False)
-    SibSp: int = Field(ge=0)
-    Parch: int = Field(ge=0)
-    Fare: float = Field(ge=0, allow_inf_nan=False)
-    Embarked: str
+# ----------------------------------
+# 5. Passenger input validation
+# ----------------------------------
 
-    @classmethod
-    def validate_categories(cls, value):
-        return value
+class Passenger(BaseModel):
+
+    Pclass: int = Field(ge=1, le=3)
+
+    Sex: str
+
+    Age: float = Field(
+        ge=0,
+        le=100,
+        allow_inf_nan=False
+    )
+
+    SibSp: int = Field(ge=0)
+
+    Parch: int = Field(ge=0)
+
+    Fare: float = Field(
+        ge=0,
+        allow_inf_nan=False
+    )
+
+    Embarked: str
 
     model_config = {
         "json_schema_extra": {
@@ -55,45 +101,111 @@ class Passenger(BaseModel):
     }
 
 
-# Validate categorical values
-@app.middleware("http")
-async def validate_passenger_categories(request, call_next):
-    return await call_next(request)
+# ----------------------------------
+# 6. Validation exception handler
+# ----------------------------------
 
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError
+):
+
+    errors = [
+        {
+            "field": ".".join(str(part) for part in error["loc"]),
+            "message": error["msg"],
+            "type": error["type"]
+        }
+        for error in exc.errors()
+    ]
+
+    return JSONResponse(
+        status_code=422,
+        content={
+            "success": False,
+            "message": "Request validation failed",
+            "errors": jsonable_encoder(errors)
+        }
+    )
+
+
+# ----------------------------------
+# 7. HTTP exception handler
+# ----------------------------------
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(
+    request: Request,
+    exc: StarletteHTTPException
+):
+
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "message": str(exc.detail),
+            "detail": jsonable_encoder(exc.detail)
+        },
+        headers=exc.headers
+    )
+
+
+# ----------------------------------
+# 8. Home endpoint
+# ----------------------------------
 
 @app.get("/")
 def home():
+
     return {
         "success": True,
-        "message": "Titanic ML Prediction API is running"
+        "message": "Titanic ML Prediction API is running",
+        "model": "TitanicSurvivalModel",
+        "model_alias": "champion"
     }
 
+
+# ----------------------------------
+# 9. Health check endpoint
+# ----------------------------------
 
 @app.get("/health")
 def health_check():
+
     return {
         "success": True,
-        "status": "healthy"
+        "status": "healthy",
+        "model_loaded": model is not None
     }
 
 
+# ----------------------------------
+# 10. Prediction endpoint
+# ----------------------------------
+
 @app.post("/predict")
 def predict_survival(passenger: Passenger):
+
     try:
-        # Validate categorical inputs
+
+        # Validate gender
         if passenger.Sex.lower() not in ["male", "female"]:
+
             raise HTTPException(
                 status_code=422,
                 detail="Sex must be either male or female"
             )
 
+        # Validate embarkation port
         if passenger.Embarked.upper() not in ["C", "Q", "S"]:
+
             raise HTTPException(
                 status_code=422,
                 detail="Embarked must be C, Q, or S"
             )
 
-        # Prepare input for model
+        # Prepare model input
         input_data = pd.DataFrame([{
             "Pclass": passenger.Pclass,
             "Sex": passenger.Sex.lower(),
@@ -104,16 +216,21 @@ def predict_survival(passenger: Passenger):
             "Embarked": passenger.Embarked.upper()
         }])
 
-        # Make prediction
+        # Predict using MLflow champion model
         prediction = model.predict(input_data)[0]
 
-        # Convert prediction to readable result
         survived = int(prediction)
 
+        # Return prediction
         return {
             "success": True,
             "prediction": survived,
             "survived": bool(survived),
+            "result": (
+                "Survived"
+                if survived == 1
+                else "Did not survive"
+            ),
             "message": (
                 "Passenger is predicted to survive"
                 if survived == 1
@@ -125,7 +242,9 @@ def predict_survival(passenger: Passenger):
         raise
 
     except Exception:
+
         logger.exception("Prediction failed")
+
         raise HTTPException(
             status_code=500,
             detail={
