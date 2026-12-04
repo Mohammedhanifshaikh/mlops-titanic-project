@@ -103,3 +103,48 @@ Next: Model deployment and ML pipeline automation.
 Hanif Shaikh
 
 GitHub: [Mohammedhanifshaikh](https://github.com/Mohammedhanifshaikh)
+
+
+## Run with Docker
+
+### Pull the image
+
+```bash
+docker pull YOUR_DOCKERHUB_USERNAME/titanic-api:v2
+```
+
+### Run the container
+
+```bash
+docker run -d \
+  --name titanic-container \
+  -p 8000:8000 \
+  YOUR_DOCKERHUB_USERNAME/titanic-api:v2
+```
+
+### Test the API
+
+Health check:
+
+```bash
+curl http://localhost:8000/health
+```
+
+API home:
+
+```bash
+curl http://localhost:8000/
+```
+
+### API documentation
+
+Open in your browser:
+
+http://localhost:8000/docs
+
+### Stop the container
+
+```bash
+docker stop titanic-container
+docker rm titanic-container
+```
