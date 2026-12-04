@@ -1,6 +1,8 @@
 
 import os
 import joblib
+import mlflow
+import mlflow.sklearn
 import pandas as pd
 
 from sklearn.model_selection import train_test_split
@@ -16,14 +18,25 @@ from sklearn.metrics import (
     accuracy_score,
     precision_score,
     recall_score,
+    f1_score,
     classification_report
 )
 
 # ----------------------------------
-# 1. Load dataset
+# 1. MLflow configuration
 # ----------------------------------
 
-print("Loading Titanic dataset...")
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
+mlflow.set_experiment("Titanic Survival Prediction")
+
+print("MLflow tracking configured!")
+print("Experiment: Titanic Survival Prediction")
+
+# ----------------------------------
+# 2. Load dataset
+# ----------------------------------
+
+print("\nLoading Titanic dataset...")
 
 df = pd.read_csv("data/train.csv")
 
@@ -31,7 +44,7 @@ print("Dataset loaded successfully!")
 print("Dataset shape:", df.shape)
 
 # ----------------------------------
-# 2. Select features and target
+# 3. Select features and target
 # ----------------------------------
 
 features = [
@@ -48,7 +61,7 @@ X = df[features]
 y = df["Survived"]
 
 # ----------------------------------
-# 3. Preprocessing
+# 4. Preprocessing
 # ----------------------------------
 
 numeric_features = [
@@ -73,14 +86,17 @@ preprocessor = ColumnTransformer(transformers=[
 ])
 
 # ----------------------------------
-# 4. Train/test split
+# 5. Train/test split
 # ----------------------------------
+
+TEST_SIZE = 0.2
+RANDOM_STATE = 42
 
 X_train, X_test, y_train, y_test = train_test_split(
     X,
     y,
-    test_size=0.2,
-    random_state=42,
+    test_size=TEST_SIZE,
+    random_state=RANDOM_STATE,
     stratify=y
 )
 
@@ -88,11 +104,13 @@ print("\nTraining records:", len(X_train))
 print("Testing records:", len(X_test))
 
 # ----------------------------------
-# 5. Define ML models
+# 6. Define ML models
 # ----------------------------------
 
 models = {
-    "Logistic Regression": LogisticRegression(max_iter=1000),
+    "Logistic Regression": LogisticRegression(
+        max_iter=1000
+    ),
 
     "Random Forest": RandomForestClassifier(
         n_estimators=100,
@@ -101,61 +119,101 @@ models = {
 }
 
 results = []
+
 best_accuracy = -1
 best_model = None
 best_model_name = None
 
 # ----------------------------------
-# 6. Train and evaluate
+# 7. Train, evaluate and track
 # ----------------------------------
 
 for name, model in models.items():
 
     print(f"\nTraining {name}...")
 
-    pipeline = Pipeline(steps=[
-        ("preprocessor", preprocessor),
-        ("classifier", model)
-    ])
+    with mlflow.start_run(run_name=name):
 
-    pipeline.fit(X_train, y_train)
+        pipeline = Pipeline(steps=[
+            ("preprocessor", preprocessor),
+            ("classifier", model)
+        ])
 
-    predictions = pipeline.predict(X_test)
+        pipeline.fit(X_train, y_train)
 
-    accuracy = accuracy_score(y_test, predictions)
-    precision = precision_score(
-        y_test, predictions, zero_division=0
-    )
-    recall = recall_score(
-        y_test, predictions, zero_division=0
-    )
+        predictions = pipeline.predict(X_test)
 
-    print(f"\n{name} Results")
-    print("------------------------------")
-    print(f"Accuracy:  {accuracy:.4f}")
-    print(f"Precision: {precision:.4f}")
-    print(f"Recall:    {recall:.4f}")
+        accuracy = accuracy_score(y_test, predictions)
 
-    print("\nClassification Report:")
-    print(classification_report(
-        y_test, predictions, zero_division=0
-    ))
+        precision = precision_score(
+            y_test, predictions, zero_division=0
+        )
 
-    results.append({
-        "model": name,
-        "accuracy": accuracy,
-        "precision": precision,
-        "recall": recall
-    })
+        recall = recall_score(
+            y_test, predictions, zero_division=0
+        )
 
-    # Select best model based on accuracy
-    if accuracy > best_accuracy:
-        best_accuracy = accuracy
-        best_model = pipeline
-        best_model_name = name
+        f1 = f1_score(
+            y_test, predictions, zero_division=0
+        )
+
+        # Log model parameters
+        mlflow.log_params(model.get_params())
+
+        mlflow.log_param("test_size", TEST_SIZE)
+        mlflow.log_param("split_random_state", RANDOM_STATE)
+        mlflow.log_param("features", ",".join(features))
+
+        # Log evaluation metrics
+        mlflow.log_metrics({
+            "accuracy": accuracy,
+            "precision": precision,
+            "recall": recall,
+            "f1_score": f1
+        })
+
+        # Log model artifact
+        mlflow.sklearn.log_model(
+            pipeline,
+            name="model",
+            skops_trusted_types=[
+                "numpy.dtype",
+                "sklearn.tree._tree.Tree"
+                ]
+        )
+
+        print(f"\n{name} Results")
+        print("------------------------------")
+        print(f"Accuracy:  {accuracy:.4f}")
+        print(f"Precision: {precision:.4f}")
+        print(f"Recall:    {recall:.4f}")
+        print(f"F1 Score:  {f1:.4f}")
+
+        print("\nClassification Report:")
+        print(classification_report(
+            y_test,
+            predictions,
+            zero_division=0
+        ))
+
+        results.append({
+            "model": name,
+            "accuracy": accuracy,
+            "precision": precision,
+            "recall": recall,
+            "f1_score": f1
+        })
+
+        # Select best model based on accuracy
+        if accuracy > best_accuracy:
+            best_accuracy = accuracy
+            best_model = pipeline
+            best_model_name = name
+
+        print(f"MLflow run logged: {name}")
 
 # ----------------------------------
-# 7. Save best model using joblib
+# 8. Save best model
 # ----------------------------------
 
 os.makedirs("models", exist_ok=True)
@@ -170,7 +228,7 @@ print(f"Best accuracy: {best_accuracy:.4f}")
 print("Model saved at:", model_path)
 
 # ----------------------------------
-# 8. Save evaluation results
+# 9. Save evaluation results
 # ----------------------------------
 
 results_df = pd.DataFrame(results)
@@ -184,3 +242,4 @@ print("\nModel comparison:")
 print(results_df.to_string(index=False))
 
 print("\nAll tasks completed successfully!")
+print("MLflow experiment tracking completed!")

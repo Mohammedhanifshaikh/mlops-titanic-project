@@ -1,0 +1,24 @@
+artifact_path: /Users/hanifshaikh/Desktop/mlops-titanic-project/mlruns/1/models/m-f55e0db313d34265b7e8dfc09dbdcc8f/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.skops
+    predict_fn: predict
+    python_version: 3.14.4
+  sklearn:
+    code: null
+    pickled_model: model.skops
+    serialization_format: skops
+    sklearn_version: 1.9.1
+    skops_trusted_types:
+    - numpy.dtype
+mlflow_version: 3.18.0
+model_id: m-f55e0db313d34265b7e8dfc09dbdcc8f
+model_size_bytes: 183183
+model_uuid: m-f55e0db313d34265b7e8dfc09dbdcc8f
+prompts: null
+run_id: 650c896a5d8a4bf2aa6ccbf522086d76
+utc_time_created: '2026-12-04 14:12:26.448923'
