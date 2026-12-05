@@ -1,0 +1,29 @@
+stages:
+  prepare:
+    cmd: python3 pipeline/prepare.py
+    deps:
+      - pipeline/prepare.py
+      - data/train.csv
+    outs:
+      - data/processed/train.csv
+      - data/processed/validation.csv
+      - data/processed/test.csv
+
+  train:
+    cmd: python3 pipeline/train.py
+    deps:
+      - pipeline/train.py
+      - data/processed/train.csv
+      - data/processed/validation.csv
+    outs:
+      - artifacts/best_titanic_model.joblib
+
+  evaluate:
+    cmd: python3 pipeline/evaluate.py
+    deps:
+      - pipeline/evaluate.py
+      - artifacts/best_titanic_model.joblib
+      - data/processed/test.csv
+    metrics:
+      - reports/metrics.json:
+          cache: false

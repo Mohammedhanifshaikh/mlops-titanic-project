@@ -1,0 +1,66 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python3 pipeline/prepare.py
+    deps:
+    - path: data/train.csv
+      hash: md5
+      md5: 2309cc5f04782ed9bb6016d9f4e381cf
+      size: 61194
+    - path: pipeline/prepare.py
+      hash: md5
+      md5: 4e30b0f550ed8eab84adb49e963ab043
+      size: 1197
+    outs:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: cfba1e31bca27f32495189a780258686
+      size: 4681
+    - path: data/processed/train.csv
+      hash: md5
+      md5: a8e95c68625e7a4c2fe73cdd974756f8
+      size: 13962
+    - path: data/processed/validation.csv
+      hash: md5
+      md5: c0285ac96a403f40adad6ad33aa0ca38
+      size: 4639
+  train:
+    cmd: python3 pipeline/train.py
+    deps:
+    - path: data/processed/train.csv
+      hash: md5
+      md5: a8e95c68625e7a4c2fe73cdd974756f8
+      size: 13962
+    - path: data/processed/validation.csv
+      hash: md5
+      md5: c0285ac96a403f40adad6ad33aa0ca38
+      size: 4639
+    - path: pipeline/train.py
+      hash: md5
+      md5: 8797fe8ba5684ed7ea02d0142c38b071
+      size: 2410
+    outs:
+    - path: artifacts/best_titanic_model.joblib
+      hash: md5
+      md5: 79b84fee76cd8bfc27fc05cbf710bc1b
+      size: 4426
+  evaluate:
+    cmd: python3 pipeline/evaluate.py
+    deps:
+    - path: artifacts/best_titanic_model.joblib
+      hash: md5
+      md5: 79b84fee76cd8bfc27fc05cbf710bc1b
+      size: 4426
+    - path: data/processed/test.csv
+      hash: md5
+      md5: cfba1e31bca27f32495189a780258686
+      size: 4681
+    - path: pipeline/evaluate.py
+      hash: md5
+      md5: b2fede9c2a1bd0ee572011ce2543b763
+      size: 1339
+    outs:
+    - path: reports/metrics.json
+      hash: md5
+      md5: 15ffcec92820769061d34956d9876509
+      size: 135
