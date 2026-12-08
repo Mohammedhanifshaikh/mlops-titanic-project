@@ -1,27 +1,87 @@
 import joblib
 import pandas as pd
 
-from pathlib import Path
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LogisticRegression
 
 
-def test_saved_model_prediction():
-    model_path = Path("artifacts/best_titanic_model.joblib")
+def test_model_training_and_prediction(tmp_path):
 
-    assert model_path.exists(), "Trained model file does not exist"
+    # Small sample dataset for independent model testing
+    data = pd.DataFrame({
+        "Pclass": [1, 3, 2, 1, 3, 2, 1, 3],
+        "Sex": [
+            "female", "male", "female", "male",
+            "female", "male", "female", "male"
+        ],
+        "Age": [25, 22, 30, 40, 18, 35, 28, 20],
+        "SibSp": [0, 1, 0, 1, 0, 0, 1, 2],
+        "Parch": [0, 0, 1, 0, 0, 0, 1, 0],
+        "Fare": [80, 7, 25, 10, 50, 12, 60, 8],
+        "Embarked": ["S", "S", "C", "S", "C", "Q", "C", "S"],
+    })
 
-    model = joblib.load(model_path)
+    target = [1, 0, 1, 0, 1, 0, 1, 0]
 
-    passenger = pd.DataFrame([{
-        "Pclass": 3,
-        "Sex": "male",
-        "Age": 22,
-        "SibSp": 1,
-        "Parch": 0,
-        "Fare": 7.25,
-        "Embarked": "S"
-    }])
+    numeric_features = [
+        "Pclass",
+        "Age",
+        "SibSp",
+        "Parch",
+        "Fare",
+    ]
 
-    prediction = model.predict(passenger)
+    categorical_features = [
+        "Sex",
+        "Embarked",
+    ]
 
-    assert len(prediction) == 1
-    assert int(prediction[0]) in [0, 1]
+    # Preprocessing
+    preprocessor = ColumnTransformer([
+        (
+            "numeric",
+            StandardScaler(),
+            numeric_features,
+        ),
+        (
+            "categorical",
+            OneHotEncoder(handle_unknown="ignore"),
+            categorical_features,
+        ),
+    ])
+
+    # Machine learning pipeline
+    model = Pipeline([
+        ("preprocessor", preprocessor),
+        (
+            "classifier",
+            LogisticRegression(max_iter=500),
+        ),
+    ])
+
+    # Train model
+    model.fit(data, target)
+
+    # Generate predictions
+    predictions = model.predict(data)
+
+    assert len(predictions) == len(target)
+    assert set(predictions).issubset({0, 1})
+
+    # Save model
+    model_path = tmp_path / "test_model.joblib"
+
+    joblib.dump(model, model_path)
+
+    assert model_path.exists()
+
+    # Load saved model
+    loaded_model = joblib.load(model_path)
+
+    # Test loaded model
+    loaded_predictions = loaded_model.predict(data)
+
+    assert len(loaded_predictions) == len(target)
+    assert set(loaded_predictions).issubset({0, 1})

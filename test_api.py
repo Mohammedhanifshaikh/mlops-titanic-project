@@ -1,4 +1,3 @@
-
 import json
 
 import pytest
@@ -8,6 +7,16 @@ import app as app_module
 
 
 client = TestClient(app_module.app)
+
+
+# Mock model for CI and local API testing
+@pytest.fixture(autouse=True)
+def mock_prediction_model(monkeypatch):
+    class FakeModel:
+        def predict(self, data):
+            return [0]
+
+    monkeypatch.setattr(app_module, "model", FakeModel())
 
 
 # Valid passenger data used across tests
@@ -181,7 +190,5 @@ def test_prediction_failure(monkeypatch):
 
     response = client.post("/predict", json=valid_passenger)
 
-    print("STATUS:", response.status_code)
-    print("RESPONSE:", response.text)
-
     assert response.status_code == 500
+    assert response.json()["success"] is False
