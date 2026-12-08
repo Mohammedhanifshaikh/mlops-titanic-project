@@ -1,27 +1,27 @@
-
 import joblib
 import pandas as pd
 
-# Load saved model
-model = joblib.load("models/best_titanic_model.joblib")
+from pathlib import Path
 
-# Example passenger
-passenger = pd.DataFrame([{
-    "Pclass": 3,
-    "Sex": "male",
-    "Age": 22,
-    "SibSp": 1,
-    "Parch": 0,
-    "Fare": 7.25,
-    "Embarked": "S"
-}])
 
-# Make prediction
-prediction = model.predict(passenger)
+def test_saved_model_prediction():
+    model_path = Path("artifacts/best_titanic_model.joblib")
 
-print("Survival prediction:")
+    assert model_path.exists(), "Trained model file does not exist"
 
-if prediction[0] == 1:
-    print("Passenger is predicted to survive.")
-else:
-    print("Passenger is predicted not to survive.")
+    model = joblib.load(model_path)
+
+    passenger = pd.DataFrame([{
+        "Pclass": 3,
+        "Sex": "male",
+        "Age": 22,
+        "SibSp": 1,
+        "Parch": 0,
+        "Fare": 7.25,
+        "Embarked": "S"
+    }])
+
+    prediction = model.predict(passenger)
+
+    assert len(prediction) == 1
+    assert int(prediction[0]) in [0, 1]

@@ -42,21 +42,37 @@ app = FastAPI(
 
 
 # ----------------------------------
-# 4. Load champion model
+# 4. Load champion model lazily
 # ----------------------------------
 
-try:
-    model = mlflow.pyfunc.load_model(MODEL_URI)
+model = None
 
-    logger.info(
-        "Titanic champion model loaded successfully from MLflow Registry"
-    )
 
-except Exception:
-    logger.exception(
-        "Failed to load champion model from MLflow Registry"
-    )
-    raise
+def load_champion_model():
+    try:
+        loaded_model = mlflow.pyfunc.load_model(MODEL_URI)
+
+        logger.info(
+            "Titanic champion model loaded successfully "
+            "from MLflow Registry"
+        )
+
+        return loaded_model
+
+    except Exception:
+        logger.exception(
+            "Failed to load champion model from MLflow Registry"
+        )
+        raise
+
+
+def get_model():
+    global model
+
+    if model is None:
+        model = load_champion_model()
+
+    return model
 
 
 # ----------------------------------
@@ -217,7 +233,7 @@ def predict_survival(passenger: Passenger):
         }])
 
         # Predict using MLflow champion model
-        prediction = model.predict(input_data)[0]
+        prediction = get_model().predict(input_data)[0]
 
         survived = int(prediction)
 
